@@ -21,38 +21,34 @@
 - **Web 服务器**：Nginx（推荐）或 Apache
 - **防火墙**：开放 80/443 端口
 
-### 2.2 Ubuntu 环境特定设置
+### 2.2 无 sudo 权限环境设置
 
-以下是在 Ubuntu 系统上安装和配置所需环境的详细步骤：
+在没有 sudo 权限的环境中，请按照以下步骤操作：
+
+> **注意**：在没有 sudo 权限的环境中，您需要联系系统管理员安装系统级软件包（如 Nginx）。以下说明假设您已经可以访问 Node.js 和基本工具。
 
 ```bash
-# 更新系统包
-sudo apt update && sudo apt upgrade -y
-
-# 安装必要的工具包
-sudo apt install -y git curl wget build-essential
-
-# 安装 Node.js（使用 NodeSource 仓库安装 Node.js 18）
-curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
-sudo apt install -y nodejs
-
-# 验证 Node.js 和 npm 版本
+# 验证 Node.js 和 npm 是否已安装
 node -v
 npm -v
 
-# 安装 pnpm
-npm install -g pnpm
+# 如果需要安装特定版本的 Node.js，可以使用 nvm（Node Version Manager）
+# 下载并安装 nvm
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.3/install.sh | bash
+# 重启终端或执行
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # 加载 nvm
+# 安装 Node.js 18
+nvm install 18
+# 使用安装的版本
+nvm use 18
 
-# 安装 Nginx
-sudo apt install -y nginx
+# 安装 pnpm（无需 sudo 权限）
+npm install -g pnpm --prefix ~/.npm-global
+export PATH=~/.npm-global/bin:$PATH
 
-# 配置防火墙，允许 SSH、HTTP 和 HTTPS 流量
-sudo ufw allow OpenSSH
-sudo ufw allow 'Nginx Full'
-sudo ufw enable
-
-# 检查 Nginx 服务状态
-sudo systemctl status nginx
+# 安装本地 Nginx（可选，如果系统管理员未安装）
+# 注意：没有 sudo 权限，您只能使用反向代理或静态文件服务替代方案
 ```
 
 ### 2.3 环境检查
@@ -67,12 +63,10 @@ node -v
 npm -v
 
 # 检查 pnpm 版本（如果没有则安装）
-pnpm -v || npm install -g pnpm
+pnpm -v || npm install -g pnpm --prefix ~/.npm-global
 
 # 检查 Nginx 是否安装
-nginx -v || apt-get install nginx  # Ubuntu/Debian
-# 或
-yum install nginx  # CentOS/RHEL
+nginx -v  # 如果没有安装，请联系系统管理员
 
 ## 3. 构建项目
 
@@ -112,18 +106,30 @@ pnpm build
 
 **注意**：根据项目配置，构建输出将位于 `dist/static` 目录，同时会复制 package.json 到 dist 目录并创建 build.flag 文件。
 
-## 4. Nginx 服务器部署（推荐）
+## 4. 静态文件部署（无 sudo 权限）
 
-### 4.1 创建 Nginx 配置
+由于没有 sudo 权限，您无法直接配置系统 Nginx 服务。以下是替代方案：
 
-创建新的 Nginx 配置文件：
+### 4.1 使用用户级 Web 服务器
+
+您可以使用 Node.js 提供的轻量级 HTTP 服务器来托管静态文件：
 
 ```bash
-# 创建配置文件
-nano /etc/nginx/sites-available/project-name
+# 构建项目后
+cd dist/static
+
+# 使用 Python 内置服务器（适用于测试）
+python -m http.server 8080
+
+# 或者使用 http-server npm 包（推荐）
+npm install -g http-server --prefix ~/.npm-global
+export PATH=~/.npm-global/bin:$PATH
+http-server -p 8080
 ```
 
-将以下配置内容粘贴到文件中（根据实际情况修改）：
+### 4.2 联系系统管理员配置 Nginx
+
+准备以下配置文件内容，提供给系统管理员：
 
 ```nginx
 server {
@@ -134,8 +140,8 @@ server {
     access_log /var/log/nginx/project-name-access.log;
     error_log /var/log/nginx/project-name-error.log;
     
-    # 根目录指向构建输出目录
-    root /var/www/project-name/dist/static;
+    # 根目录指向您的项目构建输出目录
+    root /home/your-username/project/dist/static;  # 使用您的用户名和实际路径
     index index.html;
     
     # 支持 React Router 单页应用
@@ -165,83 +171,36 @@ server {
 }
 ```
 
-### 4.2 启用配置并重启 Nginx
-
-```bash
-# 创建符号链接启用站点
-ln -s /etc/nginx/sites-available/project-name /etc/nginx/sites-enabled/
-
-# 测试 Nginx 配置
-nginx -t
-
-# 重启 Nginx 服务
-systemctl restart nginx
-```
-
 ### 4.3 部署文件
 
-将构建好的文件复制到 Nginx 配置中指定的目录：
+将构建好的文件保持在您的用户目录中：
 
 ```bash
-# 创建目标目录
-mkdir -p /var/www/project-name
+# 确保文件在您的用户目录中
+mkdir -p ~/project/dist
 
-# 复制构建文件
-cp -r dist/* /var/www/project-name/dist/
+# 如果需要复制到其他位置，在您的用户目录内操作
+cp -r dist/* ~/project/dist/
 
-# 设置正确的文件权限
-chown -R www-data:www-data /var/www/project-name/
-chmod -R 755 /var/www/project-name/
+# 设置正确的文件权限（在您的用户目录内）
+chmod -R 755 ~/project/dist/
 ```
 
 ## 5. 启用 HTTPS（安全推荐）
 
-### 5.1 使用 Let's Encrypt 获取免费 SSL 证书
+由于没有 sudo 权限，您无法直接在服务器上配置 HTTPS。以下是替代方案：
 
-```bash
-# 安装 Certbot
-apt-get install certbot python3-certbot-nginx  # Ubuntu/Debian
-# 或
-yum install certbot python3-certbot-nginx  # CentOS/RHEL
+### 5.1 使用反向代理或负载均衡器
 
-# 获取证书并自动配置 Nginx
-certbot --nginx -d your-domain.com -d www.your-domain.com
-```
+联系系统管理员，让他们在前端配置 HTTPS：
 
-### 5.2 手动配置 HTTPS
+1. 系统管理员在负载均衡器或反向代理层面配置 SSL 证书
+2. 您的应用继续通过 HTTP 在内部端口运行
+3. 所有外部流量通过 HTTPS 访问，然后被代理到您的应用
 
-如果您已有 SSL 证书，可以手动更新 Nginx 配置：
+### 5.2 使用平台提供的 HTTPS
 
-```nginx
-server {
-    listen 80;
-    server_name your-domain.com www.your-domain.com;
-    return 301 https://$host$request_uri;  # 重定向 HTTP 到 HTTPS
-}
-
-server {
-    listen 443 ssl;
-    server_name your-domain.com www.your-domain.com;
-    
-    # SSL 证书配置
-    ssl_certificate /etc/letsencrypt/live/your-domain.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/your-domain.com/privkey.pem;
-    
-    # SSL 优化配置
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_prefer_server_ciphers on;
-    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256;
-    ssl_session_timeout 1d;
-    ssl_session_cache shared:SSL:10m;
-    
-    # 其余配置与 HTTP 版本相同
-    root /var/www/project-name/dist/static;
-    index index.html;
-    
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-}
+如果您使用的是托管平台（如 Vercel、Netlify、GitHub Pages），它们通常会自动提供 HTTPS 支持。
 ```
 
 ## 6. 容器化部署
@@ -402,18 +361,19 @@ docker-compose up -d
 ### 10.1 常见问题与解决方案
 
 1. **网站无法访问**
-   - 检查服务器防火墙是否开放相应端口
-   - 验证 Nginx 服务是否正在运行：`systemctl status nginx`
-   - 检查 Nginx 错误日志：`tail -f /var/log/nginx/error.log`
+   - 检查您的 HTTP 服务器是否正在运行
+   - 检查端口是否被占用：`lsof -i :8080`（替换为您使用的端口）
+   - 检查防火墙设置（联系系统管理员）
 
 2. **404 错误**
-   - 确保 Nginx 配置中的 root 路径正确
-   - 验证构建文件是否已正确复制到目标位置
+   - 确保构建文件位于正确的目录
+   - 验证文件路径是否正确
    - 检查 React Router 配置是否正确
 
 3. **样式或脚本加载失败**
    - 检查文件路径和权限
    - 验证构建过程中是否有错误
+   - 检查浏览器控制台错误信息
 
 4. **多语言功能不工作**
    - 确保语言文件已正确构建
@@ -422,18 +382,20 @@ docker-compose up -d
 ### 10.2 日志管理
 
 ```bash
-# 查看 Nginx 访问日志
-tail -f /var/log/nginx/project-name-access.log
+# 对于 http-server，查看终端输出
+# 如果使用自定义日志，可以在启动时指定
+http-server -p 8080 --log-headers
 
-# 查看 Nginx 错误日志
-tail -f /var/log/nginx/project-name-error.log
+# 检查构建过程日志
+# 重新运行构建命令，查看详细输出
+npm run build -- --verbose
 ```
 
 ## 11. 自动部署（CI/CD）
 
 ### 11.1 使用 GitHub Actions 自动部署
 
-创建 `.github/workflows/deploy.yml` 文件：
+创建 `.github/workflows/deploy.yml` 文件，适配无 sudo 权限环境：
 
 ```yaml
 name: Deploy Frontend
@@ -467,21 +429,28 @@ jobs:
         username: ${{ secrets.SERVER_USERNAME }}
         key: ${{ secrets.SERVER_SSH_KEY }}
         source: "dist/*"
-        target: "/var/www/project-name/dist/"
+        target: "/home/${{ secrets.SERVER_USERNAME }}/project/dist/"  # 使用用户目录
     
-    - name: Restart Nginx
+    - name: Restart application
       uses: appleboy/ssh-action@master
       with:
         host: ${{ secrets.SERVER_HOST }}
         username: ${{ secrets.SERVER_USERNAME }}
         key: ${{ secrets.SERVER_SSH_KEY }}
-        script: systemctl restart nginx
+        script: |
+          # 假设使用 http-server 并通过 PM2 管理进程
+          # 确保已安装 pm2
+          # npm install -g pm2 --prefix ~/.npm-global
+          # export PATH=~/.npm-global/bin:$PATH
+          cd ~/project/dist/static
+          pm2 reload frontend-app || pm2 start http-server --name "frontend-app" -- -p 8080
 ```
 
 ## 12. 维护与更新
 
 1. **定期更新依赖**：
    ```bash
+   # 在您的项目目录中
    pnpm update  # 更新所有依赖
    # 或
    pnpm outdated  # 查看过期依赖
@@ -492,7 +461,29 @@ jobs:
 
 3. **备份配置文件**：
    ```bash
-   cp /etc/nginx/sites-available/project-name /path/to/backup/
+   # 备份您的用户目录中的配置
+   cp ~/project/config.js ~/backups/
+   ```
+
+4. **使用 PM2 管理进程**（推荐无 sudo 环境）：
+   ```bash
+   # 安装 PM2
+   npm install -g pm2 --prefix ~/.npm-global
+   export PATH=~/.npm-global/bin:$PATH
+   
+   # 启动应用
+   cd ~/project/dist/static
+   pm2 start http-server --name "frontend-app" -- -p 8080
+   
+   # 查看状态
+   pm2 status
+   
+   # 重启应用
+   pm2 restart frontend-app
+   
+   # 开机自启（无 sudo 权限下的有限支持）
+   pm2 startup user
+   pm2 save
    ```
 
 ## 13. 注意事项
